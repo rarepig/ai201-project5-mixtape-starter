@@ -55,7 +55,7 @@ they hold feature-specific state too.
 
 ---
 
-## Root Cause Analysis
+## 2. Root Cause Analysis
 
 ### Issue #1: My listening streak keeps resetting
 
@@ -214,4 +214,43 @@ case of a single-song playlist: under the old code, `songs[:-1]` would
 have returned an empty list for any 1-song playlist, so this fix also
 resolves that edge case, in addition to the general N-song case.
 
+---
 
+## 3. AI Usage
+
+I used Claude throughout this project primarily for codebase navigation, 
+hypothesis-checking, and designing reproduction steps — not for generating 
+fixes outright.
+
+**Codebase orientation:** I used Claude to help trace the route → service → 
+model flow for the listening-streak feature before writing my codebase map, 
+asking it to explain how `record_listening_event` and `update_listening_streak` 
+connected. This helped me build an accurate data-flow description without 
+just guessing from file names.
+
+**Root cause investigation:** For each bug, I read the relevant service 
+function myself first and formed an initial hypothesis, then used Claude to 
+help me design `flask shell` scripts that would confirm or rule out that 
+hypothesis with real data rather than just reading the code and assuming. 
+For example, for Issue #2, my first instinct was that the `cutoff` 
+comparison operator (`>=`) was wrong, but Claude asked me to verify the 
+actual stored `tzinfo` value first, which revealed the real issue was a 
+naive/aware datetime mismatch — a different root cause than my initial guess.
+
+**Where I had to course-correct:** My first fix attempt for Issue #2 
+(adding `timezone=True` to the column definition) seemed reasonable but 
+didn't work — I verified this myself by re-running the reproduction test 
+and getting the same `None` tzinfo result. This showed me SQLite doesn't 
+support timezone-aware storage natively, so I had to fix the comparison 
+logic in the service layer instead. I also caught a false positive during 
+Issue #2 verification: an early test still returned `True` after my fix, 
+which I traced back to leftover seeded data for that friend (a recent 
+event unrelated to my test), not a failure of the fix itself — I confirmed 
+this by inspecting all of that friend's events directly before re-running 
+a clean test.
+
+**What I verified independently:** For every fix, I re-ran the original 
+reproduction script against the patched code and checked boundary cases 
+(e.g., confirming a 1-hour-old event was still included after the Issue #2 
+fix, and that same-day/multi-day-gap streak behavior was unaffected by the 
+Issue #1 fix) rather than relying on Claude's explanation alone.
